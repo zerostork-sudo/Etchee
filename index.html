@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>실시간 공유형 럭키 카드뽑기</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background: linear-gradient(135deg, #f0f4f8 0%, #d9e2ec 100%);
+            min-height: 100vh;
+        }
+
+        /* 3D 카드 플립 효과 */
+        .perspective-1000 {
+            perspective: 1000px;
+        }
+        .transform-style-3d {
+            transform-style: preserve-3d;
+            transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
+        }
+        .backface-hidden {
+            backface-visibility: hidden;
+        }
+        .rotate-y-180 {
+            transform: rotateY(180deg);
+        }
+
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* 컨페티 캔버스 */
+        #confetti-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 9999;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased selection:bg-indigo-500 selection:text-white">
+
+    <!-- 축하 꽃가루 캔버스 -->
+    <canvas id="confetti-canvas"></canvas>
+
+    <!-- 상단 헤더 -->
+    <header class="bg-white/85 backdrop-blur-md shadow-sm sticky top-0 z-40 border-b border-slate-200">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-500 to-purple-600 flex items-center justify-center text-white font-black text-2xl shadow-md">
+                    🃏
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-xl sm:text-2xl font-black bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-purple-600">
+                            실시간 공유 럭키 카드뽑기
+                        </h1>
+                        <span id="live-badge" class="hidden items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-700">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+                            LIVE 동기화 중
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 font-medium">명단 저장 후 링크를 공유하면 모두가 실시간으로 같은 카드를 확인합니다</p>
+                </div>
+            </div>
+
+            <!-- 방 입장 / 공유 컨트롤 바 -->
+            <div class="flex flex-wrap items-center justify-center gap-2 w-full md:w-auto">
+                <div class="flex items-center bg-slate-100 rounded-xl p-1 border border-slate-200">
+                    <input type="text" id="input-room-code" placeholder="방 코드 입력 (예: A1B2C3)" 
+                        class="bg-transparent px-3 py-1.5 text-xs font-bold text-slate-700 outline-none w-36 sm:w-44 uppercase" />
+                    <button onclick="joinRoomByInput()" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer">
+                        입장
+                    </button>
+                </div>
+
+                <button id="btn-copy-code" onclick="copyRoomCodeOnly()" class="hidden items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer">
+                    <span>🔑 방 코드 복사</span>
+                </button>
+
+                <button id="btn-copy-share" onclick="copyShareLink()" class="hidden items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer">
+                    <span>🔗 공유 링크 복사</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 공유 상태 안내 배너 (방이 생성/연결되었을 때 표시) -->
+    <div id="shared-room-banner" class="hidden bg-indigo-600 text-white">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 font-medium">
+                <span class="bg-white/20 px-2 py-0.5 rounded font-black tracking-wider" id="display-room-id">ROOM: -</span>
+                <span>현재 <strong>실시간 공유 모드</strong>입니다. 누군가 카드를 뒤집으면 접속한 모든 화면에 즉시 반영됩니다!</span>
+            </div>
+            <button onclick="createNewLocalDraft()" class="text-indigo-100 hover:text-white underline font-bold shrink-0 cursor-pointer">
+                + 새 추첨판 만들기
+            </button>
+        </div>
+    </div>
+
+    <!-- 메인 컨텐츠 영역 -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            <!-- 좌측 패널: 참가자 및 상품 편집기 (4 cols) -->
+            <aside class="lg:col-span-4 bg-white rounded-3xl shadow-lg border border-slate-100 p-5 sm:p-6 flex flex-col gap-5">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <h2 class="text-lg font-extrabold text-slate-800 flex items-center gap-2">
+                        <span>⚙️</span> 참가자 & 상품 설정
+                    </h2>
+                    <button onclick="resetToDefault()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer">
+                        기본값(15명/10개)
+                    </button>
+                </div>
+
+                <!-- 참가자 입력 영역 -->
+                <div>
+                    <div class="flex justify-between items-center mb-1.5">
+                        <label class="text-sm font-bold text-indigo-700 flex items-center gap-1.5">
+                            <span>👥 참가자 명단</span>
+                            <span id="participant-count" class="bg-indigo-100 text-indigo-700 text-xs px-2 py-0.5 rounded-full">15명</span>
+                        </label>
+                        <div class="flex gap-1">
+                            <button onclick="adjustCount('participants', -1)" class="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center cursor-pointer" title="마지막 1명 제거">-</button>
+                            <button onclick="adjustCount('participants', 1)" class="w-6 h-6 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center cursor-pointer" title="1명 추가">+</button>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mb-2">줄바꿈(Enter) 또는 쉼표(,)로 구분하여 수정하세요.</p>
+                    <textarea id="input-participants" rows="5" oninput="handleLocalEdit()" class="w-full rounded-2xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition resize-y leading-relaxed" placeholder="참가자 이름을 입력하세요..."></textarea>
+                </div>
+
+                <!-- 상품 입력 영역 -->
+                <div>
+                    <div class="flex justify-between items-center mb-1.5">
+                        <label class="text-sm font-bold text-purple-700 flex items-center gap-1.5">
+                            <span>🎁 상품 목록</span>
+                            <span id="prize-count" class="bg-purple-100 text-purple-700 text-xs px-2 py-0.5 rounded-full">10개</span>
+                        </label>
+                        <div class="flex gap-1">
+                            <button onclick="adjustCount('prizes', -1)" class="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center cursor-pointer" title="마지막 상품 제거">-</button>
+                            <button onclick="adjustCount('prizes', 1)" class="w-6 h-6 rounded bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold text-xs flex items-center justify-center cursor-pointer" title="상품 추가">+</button>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mb-2">참가자보다 상품이 적으면 나머지는 '꽝'으로 자동 배정됩니다.</p>
+                    <textarea id="input-prizes" rows="5" oninput="handleLocalEdit()" class="w-full rounded-2xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white focus:border-purple-500 focus:ring-2 focus:ring-purple-200 outline-none transition resize-y leading-relaxed" placeholder="상품 이름을 입력하세요..."></textarea>
+                </div>
+
+                <!-- 실시간 상태 안내 배지 -->
+                <div id="status-banner" class="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs text-amber-800 flex items-start gap-2">
+                    <span class="text-base">💡</span>
+                    <div id="status-text" class="leading-relaxed">
+                        현재 <strong>15명</strong>의 참가자와 <strong>10개</strong>의 상품이 설정되었습니다.
+                    </div>
+                </div>
+
+                <!-- 저장 및 공유 링크 생성 버튼 -->
+                <div class="pt-1 flex flex-col gap-2">
+                    <button id="btn-save-share" onclick="saveAndCreateSharedRoom()" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-black text-sm shadow-lg shadow-indigo-200 transform active:scale-98 transition-all flex items-center justify-center gap-2 cursor-pointer">
+                        <span>💾 저장하고 공유 주소 만들기</span>
+                    </button>
+                    <p class="text-[11px] text-center text-slate-400">
+                        저장 시 상품이 무작위로 섞여 클라우드에 고정되며, 공유 링크가 발급됩니다.
+                    </p>
+                </div>
+            </aside>
+
+            <!-- 우측 패널: 럭키 미스터리 카드 뽑기 스테이지 (8 cols) -->
+            <section class="lg:col-span-8 bg-white rounded-3xl shadow-lg border border-slate-100 p-5 sm:p-8 min-h-[600px] flex flex-col justify-between gap-6">
+                
+                <div>
+                    <!-- 상단 타이틀 및 컨트롤 -->
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4 mb-6">
+                        <div>
+                            <div class="flex items-center gap-2 mb-1">
+                                <span id="mode-tag" class="inline-block px-2.5 py-1 rounded-lg bg-amber-50 text-amber-600 text-xs font-bold">
+                                    미리보기 모드 (저장 전)
+                                </span>
+                                <span id="progress-tag" class="inline-block px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold">
+                                    0 / 15 오픈됨
+                                </span>
+                            </div>
+                            <h3 class="text-xl sm:text-2xl font-black text-slate-800">🃏 럭키 미스터리 카드 뽑기</h3>
+                            <p class="text-xs text-slate-500 mt-1">본인의 이름 카드를 클릭해 뒤집어 보세요! 공유된 방에서는 모든 참여자에게 실시간으로 공개됩니다.</p>
+                        </div>
+                        <div class="flex gap-2 shrink-0">
+                            <button onclick="reshuffleCards()" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer">
+                                🔀 카드 다시 섞기
+                            </button>
+                            <button onclick="flipAllCards()" class="px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+                                ✨ 전체 결과 공개
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 카드 그리드 -->
+                    <div id="lucky-cards-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
+                        <!-- JS로 동적 생성 -->
+                    </div>
+                </div>
+
+                <!-- 실시간 오픈 히스토리 요약 -->
+                <div class="border-t border-slate-100 pt-4">
+                    <div class="flex items-center justify-between mb-2.5">
+                        <h4 class="text-xs font-extrabold text-slate-400 uppercase tracking-wider">🏆 실시간 당첨 현황</h4>
+                        <span class="text-[11px] text-slate-400">카드를 뒤집으면 자동으로 기록됩니다</span>
+                    </div>
+                    <div id="win-summary-list" class="flex flex-wrap gap-2">
+                        <span class="text-xs text-slate-400 bg-slate-50 px-3 py-2 rounded-xl border border-dashed border-slate-200 w-full text-center">
+                            아직 공개된 카드가 없습니다. 카드를 눌러 결과를 확인하세요!
+                        </span>
+                    </div>
+                </div>
+
+            </section>
+        </div>
+    </main>
+
+    <!-- 공유 링크 복사 완료 및 안내 모달 -->
+    <div id="share-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+            <div class="text-center mb-4">
+                <div class="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-3xl mx-auto mb-3">
+                    🔑
+                </div>
+                <h3 class="text-xl font-black text-slate-800">공유 추첨방이 저장되었습니다!</h3>
+                <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+                    함께 참여하는 분들에게 아래 <strong>6자리 방 코드</strong>를 알려주세요.<br>
+                    상단 입력창에 코드를 입력하면 동일한 카드 보드로 바로 입장됩니다!
+                </p>
+            </div>
+
+            <!-- 방 코드 강조 박스 -->
+            <div class="bg-indigo-50 border-2 border-indigo-200 rounded-2xl p-4 mb-3 text-center">
+                <span class="text-[11px] font-bold text-indigo-600 block mb-1">참여자 입장용 방 코드</span>
+                <div class="flex items-center justify-center gap-3">
+                    <span id="modal-room-code-big" class="text-2xl font-black tracking-widest text-indigo-900">------</span>
+                    <button onclick="copyRoomCodeOnly()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer">
+                        코드 복사
+                    </button>
+                </div>
+            </div>
+
+            <!-- 웹 호스팅 배포 시 사용 가능한 URL -->
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-4">
+                <div class="flex items-center justify-between text-[11px] font-bold text-slate-500 mb-1">
+                    <span>공유 URL (웹 서버 배포 시 사용)</span>
+                </div>
+                <div class="flex gap-2">
+                    <input type="text" id="share-url-input" readonly class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700 font-medium outline-none" />
+                    <button onclick="copyUrlFromModal()" class="px-3.5 py-2 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold shrink-0 transition cursor-pointer">
+                        URL 복사
+                    </button>
+                </div>
+                <p id="sandbox-warning-text" class="hidden text-[11px] text-amber-600 mt-1.5 leading-snug">
+                    ⚠️ 현재 미리보기(임시) 화면에서는 브라우저 보안상 URL 직접 열기가 제한되므로 <strong>방 코드 복사</strong>를 이용해 주세요.
+                </p>
+            </div>
+
+            <button onclick="closeShareModal()" class="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm transition cursor-pointer">
+                확인 및 뽑기 시작하기
+            </button>
+        </div>
+    </div>
+
+    <!-- 일반 알림 모달 (alert 대체) -->
+    <div id="custom-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl transform transition-all text-center">
+            <div id="modal-icon" class="text-4xl mb-3">🎉</div>
+            <h3 id="modal-title" class="text-lg font-black text-slate-800 mb-1">알림</h3>
+            <p id="modal-desc" class="text-sm text-slate-600 mb-5 leading-relaxed"></p>
+            <button onclick="closeModal()" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition cursor-pointer">
+                확인
+            </button>
+        </div>
+    </div>
+
+    <!-- Firebase SDK (실시간 데이터베이스 동기화용) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase 환경 변수 설정
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-lucky-card-app';
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let isFirebaseReady = false;
+
+        try {
+            if (typeof __firebase_config !== 'undefined') {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // 인증 먼저 수행 (RULE 3 준수)
+                const initAuth = async () => {
+                    try {
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                            await signInWithCustomToken(auth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    } catch (err) {
+                        console.error("Auth error:", err);
+                    }
+                };
+
+                initAuth().then(() => {
+                    onAuthStateChanged(auth, (user) => {
+                        currentUser = user;
+                        isFirebaseReady = true;
+                        checkInitialUrlRoom();
+                    });
+                });
+            } else {
+                // 로컬/오프라인 폴백 초기화
+                window.addEventListener('DOMContentLoaded', () => {
+                    resetToDefault();
+                });
+            }
+        } catch (e) {
+            console.error("Firebase init error:", e);
+            window.addEventListener('DOMContentLoaded', () => {
+                resetToDefault();
+            });
+        }
+
+        /* ==========================================================================
+           전역 상태 및 데이터 관리
+           ========================================================================== */
+        const DEFAULT_PARTICIPANTS = [
+            "김민준", "이서연", "박지훈", "최수빈", "정우성",
+            "강하늘", "조유리", "윤도현", "장원영", "임영웅",
+            "한소희", "송강", "신세경", "유재석", "아이유"
+        ];
+
+        const DEFAULT_PRIZES = [
+            "1등: 백화점 상품권 10만원",
+            "2등: 에어팟 프로 2세대",
+            "3등: 한우 선물세트",
+            "4등: 치킨 기프티콘",
+            "5등: 치킨 기프티콘",
+            "6등: 스타벅스 3만원권",
+            "7등: 스타벅스 3만원권",
+            "8등: 배달의민족 2만원권",
+            "9등: 영화 관람권 2매",
+            "10등: 편의점 1만원권"
+        ];
+
+        const COLORS = [
+            '#6366f1', '#ec4899', '#8b5cf6', '#14b8a6', '#f59e0b',
+            '#3b82f6', '#ef4444', '#10b981', '#f97316', '#06b6d4'
+        ];
+
+        let participants = [...DEFAULT_PARTICIPANTS];
+        let prizes = [...DEFAULT_PRIZES];
+        let luckyCardsData = [];
+        let activeRoomId = null;
+        let unsubscribeRoom = null;
+        let isSyncingFromRemote = false;
+
+        // URL 파라미터(?room=XXXX) 또는 해시(#room=XXXX) 확인하여 자동 입장
+        function checkInitialUrlRoom() {
+            let roomParam = null;
+            try {
+                if (window.location.hash && window.location.hash.includes('room=')) {
+                    roomParam = window.location.hash.split('room=')[1].split('&')[0];
+                } else if (window.location.search && window.location.search.includes('room=')) {
+                    const urlParams = new URLSearchParams(window.location.search);
+                    roomParam = urlParams.get('room');
+                }
+            } catch (e) {
+                console.warn("URL parsing skipped:", e);
+            }
+
+            if (roomParam && roomParam.trim().length > 0) {
+                subscribeToRoom(roomParam.trim().toUpperCase());
+            } else {
+                resetToDefault();
+            }
+        }
+
+        // 고유 6자리 방 코드 생성
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        // 현재 환경이 임시 샌드박스(blob/srcdoc/file)인지 확인
+        function isSandboxEnvironment() {
+            const proto = window.location.protocol;
+            const href = window.location.href;
+            return proto === 'blob:' || proto === 'about:' || href.startsWith('about:srcdoc');
+        }
+
+        // 공유 URL 생성 (해시 #room= 방식을 사용하여 쿼리 파싱 에러 방지)
+        function buildShareUrl(roomId) {
+            const baseUrl = window.location.href.split('#')[0].split('?')[0];
+            return `${baseUrl}#room=${roomId}`;
+        }
+
+        // 클라우드 저장 및 공유 방 생성/업데이트
+        window.saveAndCreateSharedRoom = async function() {
+            if (!isFirebaseReady || !currentUser || !db) {
+                showModal('연결 대기 중', '서버와 연결 중입니다. 잠시 후 다시 시도해주세요.', '⏳');
+                return;
+            }
+
+            parseInputsToArrays();
+            if (participants.length === 0 || prizes.length === 0) {
+                showModal('입력 확인', '참가자와 상품을 최소 1개 이상 입력해주세요.', '⚠️');
+                return;
+            }
+
+            // 저장 시점에 카드를 새롭게 무작위 배정하여 공정성 확보
+            buildShuffledCardsArray();
+
+            const btn = document.getElementById('btn-save-share');
+            const originalText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<span>⏳ 저장 및 링크 생성 중...</span>`;
+
+            try {
+                // 이미 방에 들어가 있다면 해당 방을 덮어쓰고, 아니면 새 방 코드 발급
+                const targetRoomId = activeRoomId || generateRoomCode();
+                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'lucky_rooms', targetRoomId);
+
+                const payload = {
+                    roomId: targetRoomId,
+                    participants: participants,
+                    prizes: prizes,
+                    cardsJson: JSON.stringify(luckyCardsData), // 중첩 객체 배열 직렬화 저장
+                    updatedAt: Date.now()
+                };
+
+                await setDoc(roomRef, payload);
+
+                // URL 해시 안전하게 갱신 (blob/srcdoc 환경 에러 방지)
+                try {
+                    if (!isSandboxEnvironment()) {
+                        window.location.hash = `room=${targetRoomId}`;
+                    }
+                } catch (histErr) {
+                    // sandbox 환경 제한 시 무시
+                }
+
+                // 실시간 구독 연결
+                if (activeRoomId !== targetRoomId) {
+                    subscribeToRoom(targetRoomId);
+                }
+
+                // 공유 모달 표시
+                const finalShareUrl = buildShareUrl(targetRoomId);
+                document.getElementById('share-url-input').value = finalShareUrl;
+                document.getElementById('modal-room-code-big').textContent = targetRoomId;
+
+                const warningEl = document.getElementById('sandbox-warning-text');
+                if (isSandboxEnvironment()) {
+                    warningEl.classList.remove('hidden');
+                } else {
+                    warningEl.classList.add('hidden');
+                }
+                
+                const shareModal = document.getElementById('share-modal');
+                shareModal.classList.remove('hidden');
+                shareModal.classList.add('flex');
+
+            } catch (error) {
+                console.error("Save room error:", error);
+                showModal('저장 실패', '데이터를 저장하는 중 오류가 발생했습니다. 다시 시도해주세요.', '❌');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+        };
+
+        // 특정 방 실시간 구독 (모든 참여자가 동일 결과 확인)
+        function subscribeToRoom(roomId) {
+            if (!isFirebaseReady || !currentUser || !db) return;
+
+            if (unsubscribeRoom) {
+                unsubscribeRoom();
+                unsubscribeRoom = null;
+            }
+
+            activeRoomId = roomId;
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'lucky_rooms', roomId);
+
+            unsubscribeRoom = onSnapshot(roomRef, (docSnap) => {
+                if (!docSnap.exists()) {
+                    showModal('방을 찾을 수 없음', `입력하신 방 코드(<strong>${roomId}</strong>)가 존재하지 않습니다.<br>코드를 다시 확인하거나 새 추첨판을 만들어주세요.`, '🔍');
+                    leaveSharedRoom();
+                    return;
+                }
+
+                const data = docSnap.data();
+                isSyncingFromRemote = true;
+
+                // 명단 및 카드 데이터 동기화
+                participants = data.participants || [];
+                prizes = data.prizes || [];
+                
+                document.getElementById('input-participants').value = participants.join('\n');
+                document.getElementById('input-prizes').value = prizes.join('\n');
+                updateCountsAndStatusBanner();
+
+                const prevFlippedCount = luckyCardsData.filter(c => c.isFlipped).length;
+                luckyCardsData = JSON.parse(data.cardsJson || '[]');
+                const newFlippedCount = luckyCardsData.filter(c => c.isFlipped).length;
+
+                // 다른 사람이 당첨 카드를 새로 뒤집었을 때도 축하 꽃가루 효과
+                if (newFlippedCount > prevFlippedCount) {
+                    const newlyOpenedWin = luckyCardsData.some(c => c.isFlipped && c.isWin);
+                    if (newlyOpenedWin) triggerConfetti();
+                }
+
+                updateRoomConnectedUI(roomId);
+                renderLuckyCards();
+                isSyncingFromRemote = false;
+
+            }, (error) => {
+                console.error("Snapshot listener error:", error);
+            });
+        }
+
+        // 방 코드 입력으로 입장
+        window.joinRoomByInput = function() {
+            const input = document.getElementById('input-room-code');
+            const code = input.value.trim().toUpperCase();
+            if (!code) {
+                showModal('방 코드 입력', '입장할 6자리 방 코드를 입력해주세요.', 'ℹ️');
+                return;
+            }
+            subscribeToRoom(code);
+        };
+
+        // 방 연결 상태 UI 업데이트
+        function updateRoomConnectedUI(roomId) {
+            document.getElementById('live-badge').classList.remove('hidden');
+            document.getElementById('live-badge').classList.add('inline-flex');
+
+            document.getElementById('btn-copy-code').classList.remove('hidden');
+            document.getElementById('btn-copy-code').classList.add('inline-flex');
+
+            document.getElementById('btn-copy-share').classList.remove('hidden');
+            document.getElementById('btn-copy-share').classList.add('inline-flex');
+
+            document.getElementById('shared-room-banner').classList.remove('hidden');
+            document.getElementById('display-room-id').textContent = `방 코드: ${roomId}`;
+            document.getElementById('input-room-code').value = roomId;
+
+            const modeTag = document.getElementById('mode-tag');
+            modeTag.textContent = `🟢 실시간 공유 중 (${roomId})`;
+            modeTag.className = 'inline-block px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-extrabold';
+
+            document.getElementById('btn-save-share').innerHTML = `<span>🔄 변경사항 저장 및 새로 섞기</span>`;
+        }
+
+        // 공유 방 나가기 (새 추첨판 로컬 작성 모드)
+        function leaveSharedRoom() {
+            if (unsubscribeRoom) {
+                unsubscribeRoom();
+                unsubscribeRoom = null;
+            }
+            activeRoomId = null;
+
+            document.getElementById('live-badge').classList.add('hidden');
+            document.getElementById('live-badge').classList.remove('inline-flex');
+            document.getElementById('btn-copy-code').classList.add('hidden');
+            document.getElementById('btn-copy-code').classList.remove('inline-flex');
+            document.getElementById('btn-copy-share').classList.add('hidden');
+            document.getElementById('btn-copy-share').classList.remove('inline-flex');
+            document.getElementById('shared-room-banner').classList.add('hidden');
+            document.getElementById('input-room-code').value = '';
+
+            const modeTag = document.getElementById('mode-tag');
+            modeTag.textContent = `미리보기 모드 (저장 전)`;
+            modeTag.className = 'inline-block px-2.5 py-1 rounded-lg bg-amber-50 text-amber-600 text-xs font-bold';
+
+            document.getElementById('btn-save-share').innerHTML = `<span>💾 저장하고 공유 주소 만들기</span>`;
+
+            try {
+                if (!isSandboxEnvironment() && window.location.hash) {
+                    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+                }
+            } catch (e) {}
+        }
+
+        window.createNewLocalDraft = function() {
+            leaveSharedRoom();
+            resetToDefault();
+            showModal('새 추첨판 준비', '새로운 추첨판을 만들 수 있습니다.<br>참가자와 상품을 수정한 후 <strong>[저장하고 공유 주소 만들기]</strong>를 눌러주세요.', '✨');
+        };
+
+        /* ==========================================================================
+           입력 데이터 파싱 및 카드 생성 로직
+           ========================================================================== */
+        window.resetToDefault = function() {
+            document.getElementById('input-participants').value = DEFAULT_PARTICIPANTS.join('\n');
+            document.getElementById('input-prizes').value = DEFAULT_PRIZES.join('\n');
+            handleLocalEdit();
+        };
+
+        window.adjustCount = function(type, delta) {
+            parseInputsToArrays();
+            if (type === 'participants') {
+                if (delta > 0) {
+                    participants.push(`참가자 ${participants.length + 1}`);
+                } else if (participants.length > 2) {
+                    participants.pop();
+                } else {
+                    showModal('최소 인원 제한', '참가자는 최소 2명 이상이어야 합니다.', '⚠️');
+                    return;
+                }
+                document.getElementById('input-participants').value = participants.join('\n');
+            } else {
+                if (delta > 0) {
+                    prizes.push(`경품 ${prizes.length + 1}`);
+                } else if (prizes.length > 1) {
+                    prizes.pop();
+                } else {
+                    showModal('최소 상품 제한', '상품은 최소 1개 이상이어야 합니다.', '⚠️');
+                    return;
+                }
+                document.getElementById('input-prizes').value = prizes.join('\n');
+            }
+            handleLocalEdit();
+        };
+
+        function parseInputsToArrays() {
+            const rawP = document.getElementById('input-participants').value;
+            const rawZ = document.getElementById('input-prizes').value;
+            participants = rawP.split(/[\n,]+/).map(s => s.trim()).filter(s => s.length > 0);
+            prizes = rawZ.split(/[\n,]+/).map(s => s.trim()).filter(s => s.length > 0);
+        }
+
+        function updateCountsAndStatusBanner() {
+            document.getElementById('participant-count').textContent = `${participants.length}명`;
+            document.getElementById('prize-count').textContent = `${prizes.length}개`;
+
+            const statusText = document.getElementById('status-text');
+            const diff = participants.length - prizes.length;
+            if (participants.length === 0 || prizes.length === 0) {
+                statusText.innerHTML = `<span class="text-red-600 font-bold">참가자와 상품을 최소 1개 이상 입력해주세요.</span>`;
+            } else if (diff > 0) {
+                statusText.innerHTML = `현재 <strong>${participants.length}명</strong>의 참가자와 <strong>${prizes.length}개</strong>의 상품이 설정되었습니다. (나머지 <strong>꽝 ${diff}개</strong> 자동 배정)`;
+            } else if (diff < 0) {
+                statusText.innerHTML = `상품(${prizes.length}개)이 참가자(${participants.length}명)보다 많습니다. 모든 참가자가 상품을 받게 됩니다!`;
+            } else {
+                statusText.innerHTML = `참가자 <strong>${participants.length}명</strong>과 상품 <strong>${prizes.length}개</strong>가 1:1로 딱 맞습니다!`;
+            }
+        }
+
+        window.handleLocalEdit = function() {
+            if (isSyncingFromRemote) return;
+            parseInputsToArrays();
+            updateCountsAndStatusBanner();
+            buildShuffledCardsArray();
+            renderLuckyCards();
+        };
+
+        function buildShuffledCardsArray() {
+            const count = participants.length;
+            if (count === 0) {
+                luckyCardsData = [];
+                return;
+            }
+
+            let paddedPrizes = [...prizes];
+            while (paddedPrizes.length < count) {
+                paddedPrizes.push('꽝! 다음 기회에 😢');
+            }
+            paddedPrizes = paddedPrizes.slice(0, count);
+
+            // Fisher-Yates 무작위 셔플
+            for (let i = paddedPrizes.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [paddedPrizes[i], paddedPrizes[j]] = [paddedPrizes[j], paddedPrizes[i]];
+            }
+
+            luckyCardsData = participants.map((person, idx) => ({
+                id: idx,
+                person,
+                prize: paddedPrizes[idx],
+                isFlipped: false,
+                isWin: !paddedPrizes[idx].includes('꽝')
+            }));
+        }
+
+        /* ==========================================================================
+           카드 렌더링 및 실시간 플립 동기화
+           ========================================================================== */
+        function renderLuckyCards() {
+            const grid = document.getElementById('lucky-cards-grid');
+            const total = luckyCardsData.length;
+            const opened = luckyCardsData.filter(c => c.isFlipped).length;
+
+            document.getElementById('progress-tag').textContent = `${opened} / ${total} 오픈됨`;
+
+            grid.innerHTML = luckyCardsData.map((card, idx) => {
+                const gradClass = [
+                    'from-indigo-500 to-blue-600',
+                    'from-purple-500 to-pink-600',
+                    'from-emerald-500 to-teal-600',
+                    'from-amber-500 to-orange-600',
+                    'from-rose-500 to-red-600'
+                ][idx % 5];
+
+                return `
+                    <div onclick="flipSingleCard(${idx})" class="perspective-1000 h-36 sm:h-40 cursor-pointer select-none group">
+                        <div id="card-inner-${idx}" class="relative w-full h-full transform-style-3d ${card.isFlipped ? 'rotate-y-180' : ''}">
+                            
+                            <!-- 카드 앞면 (참가자 이름) -->
+                            <div class="absolute inset-0 backface-hidden rounded-2xl bg-gradient-to-br ${gradClass} p-4 text-white shadow-md group-hover:shadow-xl transition-shadow flex flex-col items-center justify-center text-center border-2 border-white/20">
+                                <span class="text-[11px] font-bold uppercase tracking-wider bg-black/20 px-2.5 py-0.5 rounded-full mb-2">NO.${idx + 1}</span>
+                                <div class="text-base sm:text-lg font-black break-keep leading-tight">${card.person}</div>
+                                <span class="text-[11px] text-white/85 mt-2 font-medium">터치해서 열기 👆</span>
+                            </div>
+
+                            <!-- 카드 뒷면 (당첨 상품 결과) -->
+                            <div class="absolute inset-0 backface-hidden rotate-y-180 rounded-2xl p-4 shadow-md flex flex-col items-center justify-center text-center border-2
+                                ${card.isWin 
+                                    ? 'bg-gradient-to-b from-amber-50 to-purple-50 border-purple-300 text-slate-800' 
+                                    : 'bg-slate-100 border-slate-200 text-slate-500'}">
+                                <span class="text-xs font-bold text-slate-400 mb-1">${card.person}</span>
+                                <div class="text-2xl mb-1">${card.isWin ? '🎉' : '💨'}</div>
+                                <div class="text-xs sm:text-sm font-black break-keep leading-snug ${card.isWin ? 'text-purple-700' : 'text-slate-500'}">
+                                    ${card.prize}
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            updateWinSummaryList();
+        }
+
+        function updateWinSummaryList() {
+            const summaryEl = document.getElementById('win-summary-list');
+            const openedCards = luckyCardsData.filter(c => c.isFlipped);
+
+            if (openedCards.length === 0) {
+                summaryEl.innerHTML = `
+                    <span class="text-xs text-slate-400 bg-slate-50 px-3 py-2 rounded-xl border border-dashed border-slate-200 w-full text-center">
+                        아직 공개된 카드가 없습니다. 카드를 눌러 결과를 확인하세요!
+                    </span>
+                `;
+                return;
+            }
+
+            summaryEl.innerHTML = openedCards.map(c => `
+                <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border
+                    ${c.isWin ? 'bg-purple-50 border-purple-200 text-purple-800' : 'bg-slate-50 border-slate-200 text-slate-500'}">
+                    <span>${c.person}</span>
+                    <span class="text-slate-300">|</span>
+                    <span>${c.isWin ? '🎁 ' + c.prize : '꽝'}</span>
+                </div>
+            `).join('');
+        }
+
+        // 개별 카드 뒤집기 (공유 방일 경우 Firestore에 즉시 업데이트)
+        window.flipSingleCard = async function(idx) {
+            const card = luckyCardsData[idx];
+            if (!card || card.isFlipped) return;
+
+            card.isFlipped = true;
+            const inner = document.getElementById(`card-inner-${idx}`);
+            if (inner) inner.classList.add('rotate-y-180');
+            if (card.isWin) triggerConfetti();
+
+            updateWinSummaryList();
+            document.getElementById('progress-tag').textContent = `${luckyCardsData.filter(c => c.isFlipped).length} / ${luckyCardsData.length} 오픈됨`;
+
+            if (activeRoomId && isFirebaseReady && currentUser && db) {
+                try {
+                    const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'lucky_rooms', activeRoomId);
+                    await updateDoc(roomRef, {
+                        cardsJson: JSON.stringify(luckyCardsData),
+                        updatedAt: Date.now()
+                    });
+                } catch (err) {
+                    console.error("Failed to sync card flip:", err);
+                }
+            }
+        };
+
+        // 전체 카드 뒤집기
+        window.flipAllCards = async function() {
+            let hasUnflipped = false;
+            let hasWin = false;
+
+            luckyCardsData.forEach((card, idx) => {
+                if (!card.isFlipped) {
+                    card.isFlipped = true;
+                    hasUnflipped = true;
+                    if (card.isWin) hasWin = true;
+                    setTimeout(() => {
+                        const inner = document.getElementById(`card-inner-${idx}`);
+                        if (inner) inner.classList.add('rotate-y-180');
+                    }, idx * 45);
+                }
+            });
+
+            if (!hasUnflipped) return;
+            if (hasWin) triggerConfetti();
+
+            updateWinSummaryList();
+            document.getElementById('progress-tag').textContent = `${luckyCardsData.length} / ${luckyCardsData.length} 오픈됨`;
+
+            if (activeRoomId && isFirebaseReady && currentUser && db) {
+                try {
+                    const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'lucky_rooms', activeRoomId);
+                    await updateDoc(roomRef, {
+                        cardsJson: JSON.stringify(luckyCardsData),
+                        updatedAt: Date.now()
+                    });
+                } catch (err) {
+                    console.error("Failed to sync flip all:", err);
+                }
+            }
+        };
+
+        // 카드 다시 섞기
+        window.reshuffleCards = async function() {
+            buildShuffledCardsArray();
+            renderLuckyCards();
+
+            if (activeRoomId && isFirebaseReady && currentUser && db) {
+                try {
+                    const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'lucky_rooms', activeRoomId);
+                    await updateDoc(roomRef, {
+                        cardsJson: JSON.stringify(luckyCardsData),
+                        updatedAt: Date.now()
+                    });
+                } catch (err) {
+                    console.error("Failed to sync reshuffle:", err);
+                }
+            }
+        };
+
+        /* ==========================================================================
+           클립보드 복사 및 모달 유틸리티
+           ========================================================================== */
+        function fallbackCopyText(text) {
+            const tempInput = document.createElement('textarea');
+            tempInput.value = text;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+        }
+
+        window.copyRoomCodeOnly = function() {
+            if (!activeRoomId) return;
+            fallbackCopyText(activeRoomId);
+            showModal('방 코드 복사 완료!', `방 코드 <strong>${activeRoomId}</strong>가 복사되었습니다.<br>참여자분들께 이 코드를 알려주시고, 상단 <strong>[방 코드 입력]</strong>란에 입력하라고 안내해 주세요!`, '🔑');
+        };
+
+        window.copyShareLink = function() {
+            if (!activeRoomId) return;
+            const shareUrl = buildShareUrl(activeRoomId);
+            fallbackCopyText(shareUrl);
+            if (isSandboxEnvironment()) {
+                showModal('링크 복사 안내', `현재 미리보기 창에서는 임시 주소(<code>blob:</code>)가 사용되어 새 탭에서 직접 열리지 않을 수 있습니다.<br><br>대신 <strong>방 코드(${activeRoomId})</strong>를 공유해 상단 입력창으로 입장하시거나, 이 HTML 파일을 웹 서버에 올려 사용해 주세요!`, '⚠️');
+            } else {
+                showModal('공유 링크 복사 완료!', `주소가 클립보드에 복사되었습니다.<br>카톡이나 메신저에 붙여넣어 공유하세요!<br><br><span class="text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-lg">방 코드: ${activeRoomId}</span>`, '📋');
+            }
+        };
+
+        window.copyUrlFromModal = function() {
+            const urlInput = document.getElementById('share-url-input');
+            fallbackCopyText(urlInput.value);
+            showModal('복사되었습니다!', '공유 주소가 클립보드에 복사되었습니다.<br>참가자들에게 링크를 전달해주세요!', '✅');
+        };
+
+        window.closeShareModal = function() {
+            const modal = document.getElementById('share-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        };
+
+        window.showModal = function(title, desc, icon = '🎉') {
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-desc').innerHTML = desc;
+            document.getElementById('modal-icon').textContent = icon;
+            const modal = document.getElementById('custom-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        };
+
+        window.closeModal = function() {
+            const modal = document.getElementById('custom-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        };
+
+        /* ==========================================================================
+           축하 꽃가루(Confetti) 이펙트
+           ========================================================================== */
+        let confettiParticles = [];
+        let confettiAnimId = null;
+
+        function triggerConfetti() {
+            const canvas = document.getElementById('confetti-canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            for (let i = 0; i < 65; i++) {
+                confettiParticles.push({
+                    x: canvas.width * (0.2 + Math.random() * 0.6),
+                    y: canvas.height * 0.5,
+                    vx: (Math.random() - 0.5) * 14,
+                    vy: -Math.random() * 14 - 4,
+                    size: Math.random() * 7 + 4,
+                    color: COLORS[Math.floor(Math.random() * COLORS.length)],
+                    rotation: Math.random() * 360,
+                    rotSpeed: (Math.random() - 0.5) * 12,
+                    life: 1
+                });
+            }
+
+            if (!confettiAnimId) {
+                renderConfetti();
+            }
+        }
+
+        function renderConfetti() {
+            const canvas = document.getElementById('confetti-canvas');
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            confettiParticles.forEach(p => {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.45;
+                p.rotation += p.rotSpeed;
+                p.life -= 0.015;
+
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, p.life);
+                ctx.translate(p.x, p.y);
+                ctx.rotate((p.rotation * Math.PI) / 180);
+                ctx.fillStyle = p.color;
+                ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+                ctx.restore();
+            });
+
+            confettiParticles = confettiParticles.filter(p => p.life > 0);
+
+            if (confettiParticles.length > 0) {
+                confettiAnimId = requestAnimationFrame(renderConfetti);
+            } else {
+                confettiAnimId = null;
+            }
+        }
+    </script>
+</body>
+</html>
