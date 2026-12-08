@@ -296,49 +296,41 @@
     <!-- Firebase SDK (실시간 데이터베이스 동기화용) -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, getDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        // Firebase 환경 변수 설정
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-lucky-card-app';
+        const appId = 'etchv10-lucky-card-app';
         let db = null;
         let auth = null;
         let currentUser = null;
         let isFirebaseReady = false;
 
+        const firebaseConfig = {
+            apiKey: "AIzaSyAgxxCa_JoYb3Zd8dgDvct276Wu9Kn51to",
+            authDomain: "etchv10.firebaseapp.com",
+            projectId: "etchv10",
+            storageBucket: "etchv10.firebasestorage.app",
+            messagingSenderId: "496436343116",
+            appId: "1:496436343116:web:52bcedee1e3dbe1bfadfe9"
+        };
+
         try {
-            if (typeof __firebase_config !== 'undefined') {
-                const firebaseConfig = JSON.parse(__firebase_config);
-                const app = initializeApp(firebaseConfig);
-                db = getFirestore(app);
-                auth = getAuth(app);
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
 
-                // 인증 먼저 수행 (RULE 3 준수)
-                const initAuth = async () => {
-                    try {
-                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                            await signInWithCustomToken(auth, __initial_auth_token);
-                        } else {
-                            await signInAnonymously(auth);
-                        }
-                    } catch (err) {
-                        console.error("Auth error:", err);
-                    }
-                };
+            signInAnonymously(auth).catch((err) => {
+                console.error("Auth error:", err);
+                window.addEventListener('DOMContentLoaded', () => resetToDefault());
+            });
 
-                initAuth().then(() => {
-                    onAuthStateChanged(auth, (user) => {
-                        currentUser = user;
-                        isFirebaseReady = true;
-                        checkInitialUrlRoom();
-                    });
-                });
-            } else {
-                // 로컬/오프라인 폴백 초기화
-                window.addEventListener('DOMContentLoaded', () => {
-                    resetToDefault();
-                });
-            }
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    currentUser = user;
+                    isFirebaseReady = true;
+                    checkInitialUrlRoom();
+                }
+            });
         } catch (e) {
             console.error("Firebase init error:", e);
             window.addEventListener('DOMContentLoaded', () => {
@@ -427,7 +419,7 @@
         // 클라우드 저장 및 공유 방 생성/업데이트
         window.saveAndCreateSharedRoom = async function() {
             if (!isFirebaseReady || !currentUser || !db) {
-                showModal('연결 대기 중', '서버와 연결 중입니다. 잠시 후 다시 시도해주세요.', '⏳');
+                showModal('연결 대기 중', 'Firebase 인증 또는 DB 설정을 확인해주세요. 익명 로그인과 Firestore가 켜져 있어야 합니다.', '⏳');
                 return;
             }
 
@@ -446,7 +438,6 @@
             btn.innerHTML = `<span>⏳ 저장 및 링크 생성 중...</span>`;
 
             try {
-                // 이미 방에 들어가 있다면 해당 방을 덮어쓰고, 아니면 새 방 코드 발급
                 const targetRoomId = activeRoomId || generateRoomCode();
                 const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'lucky_rooms', targetRoomId);
 
@@ -454,27 +445,22 @@
                     roomId: targetRoomId,
                     participants: participants,
                     prizes: prizes,
-                    cardsJson: JSON.stringify(luckyCardsData), // 중첩 객체 배열 직렬화 저장
+                    cardsJson: JSON.stringify(luckyCardsData),
                     updatedAt: Date.now()
                 };
 
                 await setDoc(roomRef, payload);
 
-                // URL 해시 안전하게 갱신 (blob/srcdoc 환경 에러 방지)
                 try {
                     if (!isSandboxEnvironment()) {
                         window.location.hash = `room=${targetRoomId}`;
                     }
-                } catch (histErr) {
-                    // sandbox 환경 제한 시 무시
-                }
+                } catch (histErr) {}
 
-                // 실시간 구독 연결
                 if (activeRoomId !== targetRoomId) {
                     subscribeToRoom(targetRoomId);
                 }
 
-                // 공유 모달 표시
                 const finalShareUrl = buildShareUrl(targetRoomId);
                 document.getElementById('share-url-input').value = finalShareUrl;
                 document.getElementById('modal-room-code-big').textContent = targetRoomId;
@@ -492,7 +478,7 @@
 
             } catch (error) {
                 console.error("Save room error:", error);
-                showModal('저장 실패', '데이터를 저장하는 중 오류가 발생했습니다. 다시 시도해주세요.', '❌');
+                showModal('저장 실패', '데이터 저장 중 오류가 발생했습니다. Firestore 보안 규칙(읽기/쓰기 허용)을 확인해주세요.', '❌');
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = originalText;
@@ -521,7 +507,6 @@
                 const data = docSnap.data();
                 isSyncingFromRemote = true;
 
-                // 명단 및 카드 데이터 동기화
                 participants = data.participants || [];
                 prizes = data.prizes || [];
                 
@@ -533,7 +518,6 @@
                 luckyCardsData = JSON.parse(data.cardsJson || '[]');
                 const newFlippedCount = luckyCardsData.filter(c => c.isFlipped).length;
 
-                // 다른 사람이 당첨 카드를 새로 뒤집었을 때도 축하 꽃가루 효과
                 if (newFlippedCount > prevFlippedCount) {
                     const newlyOpenedWin = luckyCardsData.some(c => c.isFlipped && c.isWin);
                     if (newlyOpenedWin) triggerConfetti();
@@ -697,7 +681,6 @@
             }
             paddedPrizes = paddedPrizes.slice(0, count);
 
-            // Fisher-Yates 무작위 셔플
             for (let i = paddedPrizes.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
                 [paddedPrizes[i], paddedPrizes[j]] = [paddedPrizes[j], paddedPrizes[i]];
@@ -785,7 +768,6 @@
             `).join('');
         }
 
-        // 개별 카드 뒤집기 (공유 방일 경우 Firestore에 즉시 업데이트)
         window.flipSingleCard = async function(idx) {
             const card = luckyCardsData[idx];
             if (!card || card.isFlipped) return;
@@ -811,7 +793,6 @@
             }
         };
 
-        // 전체 카드 뒤집기
         window.flipAllCards = async function() {
             let hasUnflipped = false;
             let hasWin = false;
@@ -847,7 +828,6 @@
             }
         };
 
-        // 카드 다시 섞기
         window.reshuffleCards = async function() {
             buildShuffledCardsArray();
             renderLuckyCards();
